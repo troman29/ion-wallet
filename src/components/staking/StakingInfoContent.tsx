@@ -95,6 +95,8 @@ function StakingInfoContent({
     unstakeRequestAmount,
   } = stakingState ?? {};
 
+  const hasPendingUnstake = (unstakeRequestAmount ?? 0n) > 0n;
+  const canStakeMore = !isViewMode && getIsNewStakeAllowed(tokenSlug);
   const unstakeTime = getUnstakeTime(stakingState);
   const canBeClaimed = stakingState ? getStakingStateStatus(stakingState) === 'readyToClaim' : undefined;
 
@@ -240,6 +242,17 @@ function StakingInfoContent({
     );
   }
 
+  const stakeMoreButton = canStakeMore && (
+    <Button
+      className={styles.stakingInfoButton}
+      isPrimary
+      isDisabled={isLoading}
+      onClick={handleStakeClick}
+    >
+      {lang('Stake More')}
+    </Button>
+  );
+
   function render() {
     return (
       <>
@@ -276,8 +289,13 @@ function StakingInfoContent({
             />
 
           </RichNumberField>
-          {unstakeRequestAmount && unstakeRequestAmount > 0n
-            ? renderUnstakeDescription()
+          {hasPendingUnstake
+            ? (
+              <>
+                {renderUnstakeDescription()}
+                {stakeMoreButton && <div className={styles.stakingInfoButtons}>{stakeMoreButton}</div>}
+              </>
+            )
             : (
               <>
                 <RichNumberField
@@ -298,16 +316,7 @@ function StakingInfoContent({
                       !!unclaimedRewards && styles.stakingInfoButtonsWithMargin,
                     )}
                   >
-                    {getIsNewStakeAllowed(tokenSlug) && (
-                      <Button
-                        className={styles.stakingInfoButton}
-                        isPrimary
-                        isDisabled={isLoading}
-                        onClick={handleStakeClick}
-                      >
-                        {lang('Stake More')}
-                      </Button>
-                    )}
+                    {stakeMoreButton}
                     {!canBeClaimed && (
                       <Button
                         className={styles.stakingInfoButton}
