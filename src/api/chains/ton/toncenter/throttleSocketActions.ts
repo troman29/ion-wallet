@@ -1,4 +1,5 @@
-import type { DefaultActivitiesUpdate, NewActivitiesCallback } from '../../../common/websocket/abstractWsClient';
+import type { NewActivitiesCallback } from '../../../common/websocket/abstractWsClient';
+import type { ToncenterActivitiesUpdate } from './socket';
 import type { SocketFinality } from './types';
 
 import { setCancellableTimeout } from '../../../../util/schedulers';
@@ -24,13 +25,13 @@ function isFinalityAtLeast(a: SocketFinality, b: SocketFinality) {
  * sending the confirmed version of that activity. This function throttles them, but makes sure the pending actions are
  * created immediately.
  */
-export function throttleToncenterSocketActions(
+export function throttleToncenterSocketActions<Update extends ToncenterActivitiesUpdate>(
   delayMs: number,
-  onUpdates: (updates: DefaultActivitiesUpdate[]) => void,
-): NewActivitiesCallback {
+  onUpdates: (updates: Update[]) => void,
+): NewActivitiesCallback<Update> {
   // A record item is created when the first pending version arrives and is removed when it gets confirmed or invalidated.
   // All message hashes are throttled independently.
-  const updatesByHash: Record<string, { toReport?: DefaultActivitiesUpdate; cancelReport?: NoneToVoidFunction }> = {};
+  const updatesByHash: Record<string, { toReport?: Update; cancelReport?: NoneToVoidFunction }> = {};
 
   const scheduleReport = (hash: string) => {
     updatesByHash[hash] ??= {};

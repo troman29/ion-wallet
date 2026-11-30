@@ -1,4 +1,5 @@
 import type { ApiNetwork } from '../../types';
+import type { BridgePayoutEvidence } from './toncenter/bridgePayoutEvidence';
 import type { AddressBook, AnyAction, MetadataMap, TraceDetail, Transaction } from './toncenter/types';
 import type { ApiTransactionExtended, ParsedAction, ParsedTrace, TraceOutput } from './types';
 
@@ -7,6 +8,7 @@ import { bigintAbs } from '../../../util/bigint';
 import { groupBy, intersection } from '../../../util/iteratees';
 import { parseBidaskPayload } from './util/metadata';
 import { parseActions } from './toncenter/actions';
+import { createPayoutEvidenceFromTrace } from './toncenter/bridgePayoutEvidence';
 import { fetchTrace } from './toncenter/traces';
 import { parseRawTransactions } from './toncenter/transactions';
 import { BidaskOpCode } from './constants';
@@ -34,6 +36,9 @@ export async function fetchAndParseTrace(
     addressBook,
     metadata,
     transactions: trace.transactions,
+    bridgePayoutEvidence: isActionPending ? undefined : createPayoutEvidenceFromTrace(trace, {
+      network, walletAddress, actions: trace.actions,
+    }),
   });
 }
 
@@ -45,6 +50,7 @@ export function parseTrace(options: {
   addressBook: AddressBook;
   metadata: MetadataMap;
   transactions: Record<string, Transaction>;
+  bridgePayoutEvidence?: BridgePayoutEvidence;
 }): ParsedTrace {
   const {
     network,
@@ -54,6 +60,7 @@ export function parseTrace(options: {
     addressBook,
     metadata,
     transactions: rawTransactionMap,
+    bridgePayoutEvidence,
   } = options;
 
   let traceOutputs: TraceOutput[];
@@ -63,6 +70,7 @@ export function parseTrace(options: {
     walletAddress,
     addressBook,
     metadata,
+    bridgePayoutEvidence,
   });
 
   if (isFailedTransactionTrace(traceDetail)) {

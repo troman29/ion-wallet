@@ -4,7 +4,7 @@ import { Interface, keccak256 } from 'ethers';
 import type { ApiBridgeSwapData, ApiBridgeTransfer } from '../types/bridge';
 
 import { BRIDGE_ABI } from './config';
-import { readBridgePayoutBytes } from './payout';
+import { readBridgePayoutBytes } from '../chains/ton/util/bridgePayout';
 
 interface BridgeMessage {
   source: string;
