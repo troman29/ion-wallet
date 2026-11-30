@@ -4,6 +4,7 @@ import { Interface, keccak256 } from 'ethers';
 import type { ApiBridgeSwapData, ApiBridgeTransfer } from '../types/bridge';
 
 import { BRIDGE_ABI } from './config';
+import { readBridgePayoutBytes } from './payout';
 
 interface BridgeMessage {
   source: string;
@@ -130,12 +131,8 @@ export function getBridgeReceivedAmount(
     return undefined;
   }
 
-  const body = getBridgeMessageBytes(message);
-  if (
-    body.length !== 34
-    || `0x${body.subarray(0, 32).toString('hex')}` !== transfer.txId?.toLowerCase()
-    || body.readUInt16BE(32) !== transfer.logIndex
-  ) {
+  const payout = readBridgePayoutBytes(getBridgeMessageBytes(message));
+  if (!payout || payout.transactionHash !== transfer.txId?.toLowerCase() || payout.logIndex !== transfer.logIndex) {
     return undefined;
   }
 

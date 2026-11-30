@@ -3,6 +3,7 @@ import type { ApiActivity, ApiNetwork } from '../../../types';
 import { throwIfAborted } from '../../../../util/abortSignal';
 import { logDebugError } from '../../../../util/logs';
 import { fetchAndParseTrace } from '../traces';
+import { resolveBridgePayouts } from './bridgePayoutStatus';
 import { TRACE_ACTIVITY_RULES } from './technicalChildRules';
 import { getHiddenActivityIdsByOutput } from './traceActivityProjection';
 
@@ -34,7 +35,8 @@ export async function projectActivitiesWithTraceOutputs(
     }
   }
 
+  const reconciled = await resolveBridgePayouts({ network, activities, signal });
   return hiddenIds.size
-    ? activities.map((activity) => hiddenIds.has(activity.id) ? { ...activity, shouldHide: true } : activity)
-    : activities;
+    ? reconciled.map((activity) => hiddenIds.has(activity.id) ? { ...activity, shouldHide: true } : activity)
+    : reconciled;
 }

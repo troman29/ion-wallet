@@ -2,6 +2,7 @@ import type { ApiActivity, ApiFetchTransactionByIdOptions } from '../../types';
 
 import { logDebugError } from '../../../util/logs';
 import { parseActionsToActivities } from './toncenter/actions';
+import { applyBridgePayoutEvidence } from './toncenter/bridgePayoutStatus';
 import { fillAddressBookNames } from './toncenter/dnsNames';
 import { fillDnsNftMetadata } from './toncenter/dnsNftMetadata';
 import { TRACE_ACTIVITY_RULES } from './toncenter/technicalChildRules';
@@ -57,6 +58,8 @@ export async function fetchTransactionById(
     } catch (err) {
       logDebugError('fetchTransactionById.projectTraceActivities', err);
     }
+
+    activities = applyBridgePayoutEvidence({ network, activities, transactions: Object.values(trace.transactions) });
 
     /*
       Populate fee details for activities that require them.
