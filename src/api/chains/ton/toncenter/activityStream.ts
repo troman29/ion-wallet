@@ -2,6 +2,7 @@ import type { FallbackPollingOptions } from '../../../common/polling/fallbackPol
 import type { Period } from '../../../common/polling/utils';
 import type { DefaultActivitiesUpdate, WalletWatcher } from '../../../common/websocket/abstractWsClient';
 import type { ApiActivity, ApiNetwork } from '../../../types';
+import type { ToncenterActivitiesUpdate } from './socket';
 
 import { NO_PENDING_ACTIVITIES } from '../../../../config';
 import { mergeSortedActivities, sortActivities } from '../../../../util/activities/order';
@@ -72,6 +73,7 @@ export class ActivityStream {
   #socketConfirmedActionsStash: ApiActivity[] = [];
 
   #socketUpdates = Promise.resolve();
+  #queuedFinalized = new Set<ToncenterActivitiesUpdate>();
 
   #isDestroyed = false;
 
@@ -138,38 +140,65 @@ export class ActivityStream {
     this.#fallbackPollingScheduler.onSocketDisconnect();
   };
 
-  #handleSocketNewActivities = (updates: DefaultActivitiesUpdate[]) => {
-    this.#socketUpdates = this.#socketUpdates
-      .then(() => this.#applySocketNewActivities(updates))
-      .catch((err) => logDebugError('Failed to process TON socket activities', err));
-  };
-
-  #applySocketNewActivities = async (updates: DefaultActivitiesUpdate[]) => {
-    if (this.#isDestroyed) return;
+  #handleSocketNewActivities = (updates: ToncenterActivitiesUpdate[]) => {
+    if (this.#isDestroyed) {
+      return;
+    }
     this.#fallbackPollingScheduler.onSocketMessage();
 
-    const projectedUpdates = await Promise.all(updates.map(async (update) => {
-      if (update.finality !== 'finalized' || !update.activities.length) return update;
-      return {
-        ...update,
-        activities: await projectActivitiesWithTraceOutputs(this.#network, this.#address, update.activities),
-      };
-    }));
-    if (this.#isDestroyed) return;
+    const pendingUpdates: DefaultActivitiesUpdate[] = [];
+    for (const update of updates) {
+      if ('resolveActivities' in update || (update.finality === 'finalized' && update.activities.length)) {
+        this.#queuedFinalized.add(update);
+        this.#socketUpdates = this.#socketUpdates
+          .then(() => this.#applyFinalizedSocketUpdate(update))
+          .catch((err) => logDebugError('Failed to process TON socket activities', err))
+          .finally(() => { this.#queuedFinalized.delete(update); });
+      } else {
+        if (!update.activities.length) {
+          this.#discardQueuedTrace(update.messageHashNormalized);
+        }
+        pendingUpdates.push(update);
+      }
+    }
 
-    // Split updates into two streams:
-    // - finalizedActivities: finality='finalized' with actual activities - these are immutable
-    // - pendingUpdates: everything else (pending/confirmed finality, or invalidations with empty activities)
-    const { pendingUpdates, finalizedActivities } = splitSocketUpdates(projectedUpdates);
-
-    const instantFinalizedActivities = this.#doesNeedToRestoreHistory ? [] : finalizedActivities;
-    const stashedFinalizedActivities = this.#doesNeedToRestoreHistory ? finalizedActivities : [];
-
-    // One of the goals here is preventing the stashed activities from removing pending activities (switching an activity
-    // from pending to finalized must be seamless). Another goal is delivering the pending activities with no delay.
-    this.#socketConfirmedActionsStash.unshift(...stashedFinalizedActivities);
-    this.#handleNewActivities(instantFinalizedActivities, undefined, pendingUpdates);
+    this.#handleNewActivities([], undefined, pendingUpdates);
   };
+
+  #discardQueuedTrace(messageHash: string) {
+    for (const update of this.#queuedFinalized) {
+      if (update.messageHashNormalized === messageHash) {
+        this.#queuedFinalized.delete(update);
+      }
+    }
+    this.#socketConfirmedActionsStash = this.#socketConfirmedActionsStash.filter(
+      (activity) => activity.externalMsgHashNorm !== messageHash,
+    );
+  }
+
+  async #applyFinalizedSocketUpdate(update: ToncenterActivitiesUpdate) {
+    if (this.#isDestroyed || !this.#queuedFinalized.has(update)) {
+      return;
+    }
+    const activities = 'resolveActivities' in update ? await update.resolveActivities() : update.activities;
+    const projected = await projectActivitiesWithTraceOutputs(this.#network, this.#address, activities);
+    if (this.#isDestroyed || !this.#queuedFinalized.has(update)) {
+      return;
+    }
+
+    if (!projected.length) {
+      this.#handleNewActivities([], undefined, [{ ...update, activities: [] }]);
+      return;
+    }
+
+    const sorted = sortActivities(projected);
+    // Keep the pending row until REST has filled the gap before this finalized update.
+    if (this.#doesNeedToRestoreHistory) {
+      this.#socketConfirmedActionsStash.unshift(...sorted);
+    } else {
+      this.#handleNewActivities(sorted);
+    }
+  }
 
   /** Fetches the activities when the socket is not connected or has just connected */
   #poll = async () => {
@@ -251,28 +280,6 @@ async function loadPendingActivities(network: ApiNetwork, address: string) {
     logDebugError('loadPendingActivities', err);
     return undefined;
   }
-}
-
-/**
- * Splits socket updates into two streams:
- * - finalizedActivities: activities with finality='finalized' that have actual content (immutable, won't change)
- * - pendingUpdates: all other updates including:
- *   - finality='pending'/'confirmed'/'signed' (can be updated or invalidated)
- *   - finality='finalized' with empty activities (invalidations that need to clear pending list)
- */
-function splitSocketUpdates(updates: DefaultActivitiesUpdate[]) {
-  const pendingUpdates: DefaultActivitiesUpdate[] = [];
-  const finalizedActivities: ApiActivity[] = [];
-
-  for (const update of updates) {
-    if (update.finality === 'finalized' && update.activities.length) {
-      finalizedActivities.push(...update.activities);
-    } else {
-      pendingUpdates.push(update);
-    }
-  }
-
-  return { pendingUpdates, finalizedActivities: sortActivities(finalizedActivities) };
 }
 
 /**

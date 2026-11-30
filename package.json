@@ -201,7 +201,8 @@
     "stream-browserify": "3.0.0",
     "tonweb-mnemonic": "1.0.1",
     "tweetnacl": "1.0.3",
-    "webextension-polyfill": "0.12.0"
+    "webextension-polyfill": "0.12.0",
+    "zod": "3.25.76"
   },
   "overrides": {
     "bfj": "7.0.2"

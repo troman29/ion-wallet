@@ -2,6 +2,7 @@ import type { ApiActivity, ApiFetchTransactionByIdOptions } from '../../types';
 
 import { logDebugError } from '../../../util/logs';
 import { parseActionsToActivities } from './toncenter/actions';
+import { createPayoutEvidenceFromTrace } from './toncenter/bridgePayoutEvidence';
 import { fillAddressBookNames } from './toncenter/dnsNames';
 import { fillDnsNftMetadata } from './toncenter/dnsNftMetadata';
 import { TRACE_ACTIVITY_RULES } from './toncenter/technicalChildRules';
@@ -35,11 +36,15 @@ export async function fetchTransactionById(
       fillDnsNftMetadata(network, trace.actions, metadata),
     ]);
 
+    const bridgePayoutEvidence = createPayoutEvidenceFromTrace(trace, {
+      network, walletAddress, actions: trace.actions,
+    });
     let activities = parseActionsToActivities(trace.actions, {
       network,
       walletAddress,
       addressBook,
       metadata,
+      bridgePayoutEvidence,
     });
 
     try {
@@ -51,6 +56,7 @@ export async function fetchTransactionById(
         addressBook,
         metadata,
         transactions: trace.transactions,
+        bridgePayoutEvidence,
       });
       const hiddenIds = getHiddenActivityIdsByOutput(parsedTrace, TRACE_ACTIVITY_RULES);
       activities = activities.filter(({ id }) => !hiddenIds.has(id));

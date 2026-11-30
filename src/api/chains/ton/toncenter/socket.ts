@@ -31,7 +31,16 @@ import { AbstractWebsocketClient } from '../../../common/websocket/abstractWsCli
 import { SEC } from '../../../constants';
 import { NETWORK_CONFIG } from '../constants';
 import { parseActionsToActivities } from './actions';
+import { getPayoutCandidates } from './bridgePayoutEvidence';
+import { fetchBridgePayoutEvidence } from './bridgePayoutStatus';
 import { applyCachedNames, fillAddressBookNames } from './dnsNames';
+
+type DeferredFinalizedUpdate = Omit<DefaultActivitiesUpdate, 'activities' | 'finality'> & {
+  finality: 'finalized';
+  resolveActivities: () => Promise<ApiActivity[]>;
+};
+
+export type ToncenterActivitiesUpdate = DefaultActivitiesUpdate | DeferredFinalizedUpdate;
 
 // Toncenter closes the socket after 30 seconds of inactivity, so a ping has to reach it inside every
 // such window. PING_INTERVAL + PONG_TIMEOUT is the longest a dead link is held before we reconnect,
@@ -50,7 +59,7 @@ class ToncenterSocket extends AbstractWebsocketClient<
   ClientSocketMessage,
   ServerSocketMessage,
   DefaultWatchedWallet,
-  DefaultActivitiesUpdate,
+  ToncenterActivitiesUpdate,
   DefaultNftUpdateArgument
 > {
   #network: ApiNetwork;
@@ -145,14 +154,10 @@ class ToncenterSocket extends AbstractWebsocketClient<
       logDebug('toncenter: trace finalized', { hash: message.trace_external_hash_norm });
     }
     const messageHashNormalized = message.trace_external_hash_norm;
-    const activitiesByAddress = parseSocketActions(
-      this.#network,
-      message,
-      this.#getAddressesReadyForActivities(),
-    );
+    const updatesByAddress = buildSocketActivityUpdates(this.#network, message, this.#getAddressesReadyForActivities());
     const addressesToNotify = this.#rememberAddressesOfHash(
       messageHashNormalized,
-      Object.keys(activitiesByAddress),
+      Object.keys(updatesByAddress),
       message.finality,
     );
 
@@ -166,11 +171,11 @@ class ToncenterSocket extends AbstractWebsocketClient<
           continue;
         }
 
-        safeExec(() => watcher.onNewActivities({
+        safeExec(() => watcher.onNewActivities(updatesByAddress[wallet.address] ?? {
           address: wallet.address,
           messageHashNormalized,
           finality: message.finality,
-          activities: activitiesByAddress[wallet.address] ?? [],
+          activities: [],
         }));
       }
     }
@@ -372,8 +377,8 @@ class ToncenterSocket extends AbstractWebsocketClient<
   }
 
   #isWatcherReadyForNewActivities(
-    watcher: WalletWatcherInternal,
-  ): watcher is WalletWatcherInternal & { onNewActivities: NewActivitiesCallback } {
+    watcher: WalletWatcherInternal<DefaultWatchedWallet, ToncenterActivitiesUpdate>,
+  ): watcher is typeof watcher & { onNewActivities: NewActivitiesCallback<ToncenterActivitiesUpdate> } {
     return this.isWatcherReady(watcher) && !!watcher.onNewActivities;
   }
 }
@@ -388,7 +393,7 @@ export const getToncenterSocket = withCache((network: ApiNetwork) => {
 /**
  * Returns true if the activities update is final, i.e. no other updates are expected for the corresponding message hash.
  */
-export function isActivityUpdateFinal(update: DefaultActivitiesUpdate) {
+export function isActivityUpdateFinal(update: ToncenterActivitiesUpdate) {
   return update.finality === 'finalized' || !update.activities.length;
 }
 
@@ -400,29 +405,41 @@ function getSocketUrl(network: ApiNetwork) {
   return url;
 }
 
-function parseSocketActions(network: ApiNetwork, message: ActionsSocketMessage, addressWhitelist: Set<string>) {
+function buildSocketActivityUpdates(network: ApiNetwork, message: ActionsSocketMessage, addressWhitelist: Set<string>) {
   const actionsByAddress = groupActionsByAddress(message.actions, message.address_book);
   applyCachedNames(message.address_book);
   // Warms the cache for the next finality updates of the same trace
   void fillAddressBookNames(network, message.address_book);
-  const activitiesByAddress: Record<string, ApiActivity[]> = {};
+  const updates: Record<string, ToncenterActivitiesUpdate> = {};
 
   for (const [address, actions] of Object.entries(actionsByAddress)) {
-    if (!addressWhitelist.has(address)) {
-      continue;
+    if (addressWhitelist.has(address)) {
+      updates[address] = buildSocketActivityUpdate(message, { network, actions, walletAddress: address });
     }
-
-    activitiesByAddress[address] = parseActionsToActivities(actions, {
-      network,
-      walletAddress: address,
-      addressBook: message.address_book,
-      metadata: message.metadata,
-      isPending: message.finality === 'pending',
-      finality: message.finality,
-    });
   }
 
-  return activitiesByAddress;
+  return updates;
+}
+
+function buildSocketActivityUpdate(message: ActionsSocketMessage, context: {
+  network: ApiNetwork;
+  actions: AnyAction[];
+  walletAddress: string;
+}): ToncenterActivitiesUpdate {
+  const { actions, network, walletAddress } = context;
+  const { finality, address_book: addressBook, metadata } = message;
+  const update = { address: walletAddress, messageHashNormalized: message.trace_external_hash_norm, finality };
+  const options = { network, walletAddress, addressBook, metadata, finality, isPending: finality === 'pending' };
+  if (finality === 'finalized' && getPayoutCandidates(context).length) {
+    let activityRequest: Promise<ApiActivity[]> | undefined;
+    return { ...update, finality, resolveActivities: () => {
+      activityRequest ??= fetchBridgePayoutEvidence(context).then((bridgePayoutEvidence) =>
+        parseActionsToActivities(actions, { ...options, bridgePayoutEvidence }));
+      return activityRequest;
+    } };
+  }
+
+  return { ...update, activities: parseActionsToActivities(actions, options) };
 }
 
 function groupActionsByAddress(actions: AnyAction[], addressBook: AddressBook) {

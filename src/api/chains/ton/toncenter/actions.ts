@@ -10,6 +10,7 @@ import type {
   ApiTransactionType,
 } from '../../../types';
 import type { ParsedAction } from '../types';
+import type { BridgePayoutEvidence } from './bridgePayoutEvidence';
 import type {
   AddressBook,
   AnyAction,
@@ -62,6 +63,8 @@ import {
   OpCode,
   TeleitemOpCode,
 } from '../constants';
+import { hasBridgePayoutEvidence } from './bridgePayoutEvidence';
+import { fetchBridgePayoutEvidence } from './bridgePayoutStatus';
 import { fillAddressBookNames } from './dnsNames';
 import { fillDnsNftMetadata, getDnsItemMetadataByContentUri } from './dnsNftMetadata';
 import { extractMetadata } from './metadata';
@@ -80,6 +83,7 @@ type ParseOptions = {
   metadata: MetadataMap;
   isPending?: boolean;
   finality?: SocketFinality;
+  bridgePayoutEvidence?: BridgePayoutEvidence;
 };
 
 function resolveActivityStatus(
@@ -143,13 +147,18 @@ export async function fetchActions(options: FetchActionsOptions): Promise<ApiAct
     address_book: addressBook = {},
     metadata = {},
   } = await callToncenterV3<ActionsResponse>(network, '/actions', data, signal);
-  await Promise.all([fillAddressBookNames(network, addressBook), fillDnsNftMetadata(network, actions, metadata)]);
+  const [bridgePayoutEvidence] = await Promise.all([
+    fetchBridgePayoutEvidence({ network, actions, walletAddress }, signal),
+    fillAddressBookNames(network, addressBook),
+    fillDnsNftMetadata(network, actions, metadata),
+  ]);
 
   const activities = parseActionsToActivities(actions, {
     network,
     walletAddress,
     addressBook,
     metadata,
+    bridgePayoutEvidence,
   });
 
   // Even though the activities returned by Toncenter are sorted by timestamp, our sorting may differ.
@@ -338,7 +347,8 @@ function parseCallContract(action: CallContractAction, options: ParseOptions): P
     slug: IONCOIN.slug,
     type,
     shouldHide,
-
+    status: common.status === 'failed' && common.isIncoming && options.bridgePayoutEvidence
+      && hasBridgePayoutEvidence(action, options.bridgePayoutEvidence) ? 'completed' : common.status,
   };
 
   return {

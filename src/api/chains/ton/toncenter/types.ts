@@ -530,8 +530,10 @@ export type Transaction = {
       storage_fees_collected: string;
       status_change: string;
     };
+    credit_ph?: { credit: string };
     compute_ph: {
       skipped: boolean;
+      reason?: string;
       success: boolean;
       msg_state_used: boolean;
       account_activated: boolean;
@@ -603,7 +605,7 @@ export type TransactionMessage = {
 
 type TransactionAccountState = {
   hash: string;
-  balance: string;
+  balance: string | null;
   extra_currencies: Record<string, string>;
   account_status: string;
   frozen_hash: string | null;
