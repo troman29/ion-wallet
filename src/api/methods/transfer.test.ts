@@ -1,8 +1,9 @@
 import type { ApiCheckTransactionDraftOptions, ApiCheckTransactionDraftResult } from '../types';
+import { ApiTransactionDraftError } from '../types';
 
 import { LIQUID_JETTON } from '../../config';
 import chains from '../chains';
-import { checkTransactionDraft } from './transfer';
+import { checkTransactionDraft, checkTransferDraftForConfirmation } from './transfer';
 
 jest.mock('../chains', () => ({
   __esModule: true,
@@ -103,6 +104,30 @@ describe('checkTransactionDraft cancellation isolation', () => {
     await expect(currentRequest).resolves.toMatchObject({ resolvedAddress: 'EQ-current' });
     await expect(coalescedRequest).resolves.toMatchObject({ resolvedAddress: 'EQ-current' });
     expect(targetRequestCount).toBe(2);
+  });
+});
+
+describe('explicit transfer draft check', () => {
+  it.each(['pending', 'completed'])('checks current funds independently of a %s preview', async (previewState) => {
+    const nearMaxDraft = { ...options, toAddress: `synthetic-near-max-${previewState}`, amount: 99_988_000_000n };
+    const previewResponse = createDeferred<ApiCheckTransactionDraftResult>();
+    const sufficientBalance = { resolvedAddress: nearMaxDraft.toAddress };
+    const insufficientBalance = { error: ApiTransactionDraftError.InsufficientBalance };
+    mockedCheckTransactionDraft
+      .mockReturnValueOnce(previewResponse.promise)
+      .mockResolvedValue(insufficientBalance);
+
+    const preview = checkTransactionDraft('ton', nearMaxDraft);
+    if (previewState === 'completed') {
+      previewResponse.resolve(sufficientBalance);
+      await preview;
+    }
+
+    const confirmation = checkTransferDraftForConfirmation('ton', nearMaxDraft);
+    previewResponse.resolve(sufficientBalance);
+    await preview;
+
+    await expect(confirmation).resolves.toEqual(insufficientBalance);
   });
 });
 

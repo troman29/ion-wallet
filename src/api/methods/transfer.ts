@@ -149,6 +149,11 @@ export async function checkTransactionDraft(
   return inFlight;
 }
 
+// Confirmation must not reuse a completed or in-flight fee preview.
+export function checkTransferDraftForConfirmation(chain: ApiChain, options: ApiCheckTransactionDraftOptions) {
+  return chains[chain].checkTransactionDraft(options);
+}
+
 export async function submitTransfer(
   chain: ApiChain,
   options: ApiSubmitTransferOptions,
