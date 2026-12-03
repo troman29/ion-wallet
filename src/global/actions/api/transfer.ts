@@ -106,7 +106,7 @@ addActionHandler('submitTransferInitial', async (global, actions, payload) => {
     });
   } else {
     const { tokenAddress, chain } = selectToken(global, tokenSlug);
-    result = await callApi('checkTransactionDraft', chain, {
+    result = await callApi('checkTransferDraftForConfirmation', chain, {
       accountId: currentAccountId,
       tokenAddress,
       toAddress,
@@ -125,13 +125,7 @@ addActionHandler('submitTransferInitial', async (global, actions, payload) => {
 
   if (!result || 'error' in result) {
     setGlobal(global);
-
-    if (result?.error === ApiTransactionDraftError.InsufficientBalance && !isNftTransfer) {
-      actions.showDialog({ message: 'The network fee has slightly changed, try sending again.' });
-    } else {
-      actions.showError({ error: result?.error });
-    }
-
+    actions.showError({ error: result?.error });
     return;
   }
 
