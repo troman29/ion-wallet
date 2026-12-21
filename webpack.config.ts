@@ -22,7 +22,6 @@ import {
   BNB_TESTNET_RPC_URL,
   BRILLIANT_API_BASE_URL,
   EXTENSION_DESCRIPTION,
-  EXTENSION_NAME,
   GLOBAL_STATE_CACHE_KEY,
   IFRAME_WHITELIST,
   ION_STATIC_BASE_URL,
@@ -446,7 +445,7 @@ export default function createConfig(
             transform: (content) => {
               const manifest = JSON.parse(content.toString());
               manifest.version = appVersion;
-              manifest.name = EXTENSION_NAME;
+              manifest.name = APP_NAME;
               manifest.description = EXTENSION_DESCRIPTION;
               manifest.content_security_policy = {
                 extension_pages: CSP,

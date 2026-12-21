@@ -18,7 +18,6 @@ export const APP_NAME = process.env.APP_NAME || 'ION Wallet';
 export const APP_VERSION = process.env.APP_VERSION!;
 export const APP_COMMIT_HASH = process.env.APP_COMMIT_HASH!;
 export const APP_ENV_MARKER = APP_ENV === 'staging' ? 'Beta' : APP_ENV === 'development' ? 'Dev' : undefined;
-export const EXTENSION_NAME = 'ION Wallet • Crypto & Web3';
 export const EXTENSION_DESCRIPTION = 'Self-custodial wallet for ION and BNB. '
   + 'Send, stake, manage NFTs and explore dapps.';
 
