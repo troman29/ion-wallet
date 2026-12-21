@@ -41,6 +41,11 @@ on:
         required: false
         type: string
         default: "0.1"
+      chrome_publish:
+        description: Submit the Chrome extension to the Chrome Web Store
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - master
@@ -680,7 +685,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 5
-    if: vars.PUBLISH_REPO != '' && needs.detect-changes.outputs.chrome-store-ready == 'true'
+    if: needs.detect-changes.outputs.chrome-store-ready == 'true' && (vars.PUBLISH_REPO != '' || inputs.chrome_publish)
     steps:
       - name: Checkout
         uses: actions/checkout@v4

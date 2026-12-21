@@ -452,6 +452,10 @@ export default function createConfig(
                 extension_pages: CSP,
               };
               manifest.action = { default_title: APP_NAME };
+              // Stores reject unused permissions; the TON Proxy needs this one only with configured hosts
+              if (!process.env.PROXY_HOSTS) {
+                manifest.permissions = manifest.permissions.filter((value: string) => value !== 'proxy');
+              }
               manifest.icons = {
                 16: 'icon-16x16.png',
                 32: 'icon-32x32.png',
