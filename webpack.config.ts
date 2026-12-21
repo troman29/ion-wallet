@@ -120,6 +120,7 @@ const cspFrameAncestors = `${[
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const appVersion = require('./package.json').version;
+const MAX_EXTENSION_VERSION_PART = 65535;
 
 // `version.txt` moves only on a release bump, so it cannot tell which revision a host actually serves -
 // staging redeploys off every master commit and reports the same version for weeks. `build.txt` carries
@@ -157,6 +158,20 @@ function getBuildInfo() {
     .filter(([, value]) => value)
     .map(([key, value]) => `${key}=${value}`)
     .join('\n')}\n`;
+}
+
+// Browser stores need a growing manifest version on every upload, while the release version moves rarely
+function getExtensionVersion() {
+  const buildNumber = process.env.EXTENSION_BUILD_NUMBER;
+  if (!buildNumber) {
+    return appVersion;
+  }
+
+  if (!/^\d+$/.test(buildNumber) || Number(buildNumber) > MAX_EXTENSION_VERSION_PART) {
+    throw new Error(`EXTENSION_BUILD_NUMBER must be an integer from 0 to ${MAX_EXTENSION_VERSION_PART}`);
+  }
+
+  return `${appVersion}.${buildNumber}`;
 }
 
 const defaultI18nFilename = path.resolve(__dirname, './src/i18n/en.json');
@@ -444,7 +459,7 @@ export default function createConfig(
             from: 'src/extension/manifest.json',
             transform: (content) => {
               const manifest = JSON.parse(content.toString());
-              manifest.version = appVersion;
+              manifest.version = getExtensionVersion();
               manifest.name = APP_NAME;
               manifest.description = EXTENSION_DESCRIPTION;
               manifest.content_security_policy = {
@@ -463,6 +478,10 @@ export default function createConfig(
                 384: 'icon-384x384.png',
                 512: 'icon-512x512.png',
               };
+
+              if (!IS_FIREFOX_EXTENSION && manifest.version !== appVersion) {
+                manifest.version_name = appVersion;
+              }
 
               if (IS_FIREFOX_EXTENSION) {
                 manifest.background = {
