@@ -41,6 +41,11 @@ on:
         required: false
         type: string
         default: "0.1"
+      chrome_publish:
+        description: Submit the Chrome extension to the Chrome Web Store
+        required: false
+        type: boolean
+        default: true
   push:
     branches:
       - master
@@ -649,7 +654,7 @@ jobs:
           FIREFOX_READY: ${{ needs.detect-changes.outputs.firefox-store-ready }}
         run: |
           export APP_COMMIT_HASH=${{ github.sha }}
-          if [ "$GITHUB_REF" = 'refs/heads/master' ] || [ -n "$PUBLISH_REPO" ]; then
+          if [ "$GITHUB_REF" = 'refs/heads/master' ]; then
             npm run extension-chrome:package:production
             if [ "$FIREFOX_READY" = 'true' ]; then
               npm run extension-firefox:package:production
@@ -680,7 +685,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 5
-    if: vars.PUBLISH_REPO != '' && needs.detect-changes.outputs.chrome-store-ready == 'true'
+    if: needs.detect-changes.outputs.chrome-store-ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.chrome_publish
     steps:
       - name: Checkout
         uses: actions/checkout@v4
