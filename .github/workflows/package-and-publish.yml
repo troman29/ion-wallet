@@ -136,7 +136,6 @@ jobs:
           IOS_AUTH_KEY_ID: ${{ vars.IOS_AUTH_KEY_ID }}
           IOS_AUTH_KEY_ISSUER_ID: ${{ vars.IOS_AUTH_KEY_ISSUER_ID }}
           CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
-          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
           FIREFOX_EXTENSION_ID: ${{ vars.FIREFOX_EXTENSION_ID }}
         run: |
           if [[ -n "$APPLE_CERTIFICATE_BASE64" && -n "$APPLE_CERTIFICATE_PASSWORD" ]] && { [[ -z "$PUBLISH_REPO" ]] || [[ -n "$APPLE_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" && -n "$APPLE_TEAM_ID" ]]; }; then
@@ -154,7 +153,7 @@ jobs:
           else
             echo 'ios-ready=false' >> "$GITHUB_OUTPUT"
           fi
-          if [[ -n "$GOOGLE_CLIENT_ID" && -n "$GOOGLE_CLIENT_SECRET" && -n "$GOOGLE_REFRESH_TOKEN" && -n "$CHROME_EXTENSION_ID" && -n "$CHROME_PUBLISHER_ID" ]]; then
+          if [[ -n "$GOOGLE_CLIENT_ID" && -n "$GOOGLE_CLIENT_SECRET" && -n "$GOOGLE_REFRESH_TOKEN" && -n "$CHROME_EXTENSION_ID" ]]; then
             echo 'chrome-store-ready=true' >> "$GITHUB_OUTPUT"
           else
             echo 'chrome-store-ready=false' >> "$GITHUB_OUTPUT"
@@ -707,38 +706,7 @@ jobs:
         with:
           name: ${{ env.CHROME_FILE_NAME }}
 
-      # The store rejects new packages while a submission is in review, and the first release is approved manually
-      - name: Check the Chrome Web Store review state
-        id: store
-        env:
-          EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
-          PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
-          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-        run: |
-          access_token=$(curl -fsS https://oauth2.googleapis.com/token \
-            -d client_id="$CLIENT_ID" -d client_secret="$CLIENT_SECRET" \
-            -d refresh_token="$REFRESH_TOKEN" -d grant_type=refresh_token | jq -r .access_token)
-          echo "::add-mask::$access_token"
-          status=$(curl -fsS -H "Authorization: Bearer $access_token" \
-            "https://chromewebstore.googleapis.com/v2/publishers/$PUBLISHER_ID/items/$EXTENSION_ID:fetchStatus")
-          published=$(jq -r '.publishedItemRevisionStatus.state // empty' <<< "$status")
-          submitted=$(jq -r '.submittedItemRevisionStatus.state // empty' <<< "$status")
-          echo "Published: ${published:-none}; submitted: ${submitted:-none}"
-
-          if [[ "$published" != 'PUBLISHED' ]]; then
-            echo '::warning::The extension is not live in the Chrome Web Store yet; skipping the upload.'
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          elif [[ "$submitted" == 'PENDING_REVIEW' || "$submitted" == 'STAGED' ]]; then
-            echo "::warning::A Chrome Web Store submission is $submitted; skipping the upload."
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Publish to Chrome store
-        if: steps.store.outputs.ready == 'true'
         env:
           EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
