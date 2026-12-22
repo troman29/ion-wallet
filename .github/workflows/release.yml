@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Android version code of the tested alpha build; its commit is released everywhere
+        required: true
+        type: string
+      android_rollout:
+        description: "Android rollout: `full` or a fraction between 0 and 1"
+        required: true
+        default: full
+        type: string
+      chrome:
+        description: Submit the Chrome extension to the Chrome Web Store
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # release tag
+  actions: read # the build run and its artifacts
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  resolve:
+    name: Find the tested build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run-id: ${{ steps.build.outputs.run-id }}
+      sha: ${{ steps.build.outputs.sha }}
+    steps:
+      - name: Find the build run of the version code
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo '::error::Enter a valid Android version code.'
+            exit 1
+          fi
+
+          # package-and-publish assigns versionCode = run number * 10 + attempt - 1
+          run_number=$(( VERSION_CODE / 10 ))
+          run=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/package-and-publish.yml/runs?branch=master&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == $run_number) | {id, head_sha}")
+          if [[ -z "$run" ]]; then
+            echo "::error::No master build produced version code $VERSION_CODE."
+            exit 1
+          fi
+
+          sha=$(jq -r .head_sha <<< "$run")
+          echo "run-id=$(jq -r .id <<< "$run")" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Version code $VERSION_CODE was built from $sha."
+
+      - name: Tag the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$SHA" --jq .content | base64 --decode | jq -r .version)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected package.json version '$version'."
+            exit 1
+          fi
+          tag="v$version"
+          tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+
+          if [[ -z "$tagged_sha" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" > /dev/null
+            echo "Tagged $SHA as $tag."
+          elif [[ "$tagged_sha" != "$SHA" ]]; then
+            echo "::error::$tag already marks another commit. Bump the version in package.json."
+            exit 1
+          fi
+
+  android:
+    name: Promote Android to production
+    needs: resolve
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          working-directory: mobile
+          bundler-cache: true
+
+      - name: Promote the alpha release
+        env:
+          PLAY_KEY_BASE64: ${{ secrets.ANDROID_API_KEY_BASE64 }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ROLLOUT: ${{ inputs.android_rollout }}
+        run: |
+          # supply completes a promoted release without a rollout fraction and stages it with one
+          if [[ "$ROLLOUT" == 'full' ]]; then
+            rollout_args=()
+          elif [[ "$ROLLOUT" =~ ^0\.[0-9]*[1-9][0-9]*$ ]]; then
+            rollout_args=(--rollout "$ROLLOUT")
+          else
+            echo '::error::Enter `full` or a rollout fraction between 0 and 1.'
+            exit 1
+          fi
+          if [[ -z "$PLAY_KEY_BASE64" ]]; then
+            echo '::error::Missing Google Play service account credentials.'
+            exit 1
+          fi
+
+          umask 077
+          play_key=$(mktemp "$RUNNER_TEMP/android-play.XXXXXX")
+          trap 'rm -f -- "$play_key"' EXIT
+          printf '%s' "$PLAY_KEY_BASE64" | base64 --decode > "$play_key"
+
+          promotion_args=(
+            --package_name io.ionwallet
+            --json_key "$play_key"
+            --track alpha
+            --track_promote_to production
+            --version_code "$VERSION_CODE"
+            "${rollout_args[@]}"
+            --skip_upload_apk true
+            --skip_upload_aab true
+            --skip_upload_metadata true
+            --skip_upload_changelogs true
+            --skip_upload_images true
+            --skip_upload_screenshots true
+          )
+
+          bundle exec fastlane supply "${promotion_args[@]}" --validate_only true
+          bundle exec fastlane supply "${promotion_args[@]}"
+
+  chrome:
+    name: Publish the Chrome extension
+    needs: resolve
+    if: inputs.chrome
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: Download the extension of the tested build
+        uses: actions/download-artifact@v4
+        with:
+          name: IONWallet-chrome.zip
+          run-id: ${{ needs.resolve.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Submit to the Chrome Web Store
+        env:
+          EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: npx --yes chrome-webstore-upload-cli@2 upload --auto-publish --source IONWallet-chrome.zip

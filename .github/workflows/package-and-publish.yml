@@ -41,11 +41,6 @@ on:
         required: false
         type: string
         default: "0.1"
-      chrome_publish:
-        description: Submit the Chrome extension to the Chrome Web Store
-        required: false
-        type: boolean
-        default: true
   push:
     branches:
       - master
@@ -98,7 +93,6 @@ jobs:
       desktop-ready: ${{ steps.signing.outputs.desktop-ready }}
       windows-ready: ${{ steps.signing.outputs.windows-ready }}
       ios-ready: ${{ steps.signing.outputs.ios-ready }}
-      chrome-store-ready: ${{ steps.signing.outputs.chrome-store-ready }}
       firefox-store-ready: ${{ steps.signing.outputs.firefox-store-ready }}
       edge-store-ready: ${{ steps.signing.outputs.edge-store-ready }}
     steps:
@@ -124,9 +118,6 @@ jobs:
           IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           IOS_AUTH_KEY_BASE64: ${{ secrets.IOS_AUTH_KEY_BASE64 }}
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           FIREFOX_API_KEY: ${{ secrets.FIREFOX_API_KEY }}
           FIREFOX_API_SECRET: ${{ secrets.FIREFOX_API_SECRET }}
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
@@ -135,7 +126,6 @@ jobs:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           IOS_AUTH_KEY_ID: ${{ vars.IOS_AUTH_KEY_ID }}
           IOS_AUTH_KEY_ISSUER_ID: ${{ vars.IOS_AUTH_KEY_ISSUER_ID }}
-          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           FIREFOX_EXTENSION_ID: ${{ vars.FIREFOX_EXTENSION_ID }}
         run: |
           if [[ -n "$APPLE_CERTIFICATE_BASE64" && -n "$APPLE_CERTIFICATE_PASSWORD" ]] && { [[ -z "$PUBLISH_REPO" ]] || [[ -n "$APPLE_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" && -n "$APPLE_TEAM_ID" ]]; }; then
@@ -152,11 +142,6 @@ jobs:
             echo 'ios-ready=true' >> "$GITHUB_OUTPUT"
           else
             echo 'ios-ready=false' >> "$GITHUB_OUTPUT"
-          fi
-          if [[ -n "$GOOGLE_CLIENT_ID" && -n "$GOOGLE_CLIENT_SECRET" && -n "$GOOGLE_REFRESH_TOKEN" && -n "$CHROME_EXTENSION_ID" ]]; then
-            echo 'chrome-store-ready=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'chrome-store-ready=false' >> "$GITHUB_OUTPUT"
           fi
           if [[ -n "$FIREFOX_API_KEY" && -n "$FIREFOX_API_SECRET" && -n "$FIREFOX_EXTENSION_ID" ]]; then
             echo 'firefox-store-ready=true' >> "$GITHUB_OUTPUT"
@@ -678,41 +663,6 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_NAME_BASE }}-firefox.zip
           path: ${{ env.ARTIFACT_NAME_BASE }}-firefox.zip
-
-  chrome-publish:
-    name: Publish Chrome extension
-    needs: [detect-changes, extensions-package]
-    runs-on: ubuntu-latest
-    environment: production
-    timeout-minutes: 5
-    if: needs.detect-changes.outputs.chrome-store-ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.chrome_publish
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare the Node environment
-        uses: mytonwallet-org/shared-actions/prepare_node@master
-        with:
-          dont-install-npm-packages: true
-          node-version: ${{ vars.NODE_VERSION }}
-      - name: Set environment variables
-        id: variables
-        run: |
-          echo "CHROME_FILE_NAME=${{ env.ARTIFACT_NAME_BASE }}-chrome.zip" >> "$GITHUB_ENV"
-          echo "FIREFOX_FILE_NAME=${{ env.ARTIFACT_NAME_BASE }}-firefox.zip" >> "$GITHUB_ENV"
-
-      - name: Download Chrome extension artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.CHROME_FILE_NAME }}
-
-      - name: Publish to Chrome store
-        env:
-          EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
-          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-        run: npx --yes chrome-webstore-upload-cli@2 upload --auto-publish --source ${{ env.CHROME_FILE_NAME }}
 
   firefox-publish:
     name: Publish Firefox extension
