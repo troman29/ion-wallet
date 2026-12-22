@@ -655,8 +655,6 @@ jobs:
           FIREFOX_READY: ${{ needs.detect-changes.outputs.firefox-store-ready }}
         run: |
           export APP_COMMIT_HASH=${{ github.sha }}
-          # Chrome Web Store accepts only a higher manifest version on each upload; the scheme matches the Android versionCode
-          export EXTENSION_BUILD_NUMBER=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT - 1 ))
           if [ "$GITHUB_REF" = 'refs/heads/master' ]; then
             npm run extension-chrome:package:production
             if [ "$FIREFOX_READY" = 'true' ]; then
